@@ -135,16 +135,18 @@ class SimpleBall extends CircleComponent with HasGameRef<MyGame>, TapCallbacks, 
     print('SimpleBall.onTapDown çağrıldı!');
     // event.localPosition top bileşenine göre relative pozisyon veriyor
     Vector2 relativeTapPos = event.localPosition;
-    double distance = relativeTapPos.length; // Topun merkezinden uzaklık
-    print('Relative Tap: $relativeTapPos, Mesafe: $distance, Radius: $radius');
+    // Topun merkezi artık (radius, radius) konumunda
+    Vector2 center = Vector2(radius, radius);
+    double distance = (relativeTapPos - center).length; // Topun merkezinden uzaklık
+    print('Relative Tap: $relativeTapPos, Merkez: $center, Mesafe: $distance, Radius: $radius');
     
-    // Topun sınırları + biraz tolerans ile yakalama
-    if (distance <= radius + 10) {
+    // Topun sınırları + biraz tolerans ile yakalama (daha toleranslı)
+    if (distance <= radius + 15 && !isLaunched) {
       isDragging = true;
       dragStartPosition = position.clone(); // Global pozisyon
       totalDragOffset = Vector2.zero();
       paint = Paint()..color = const Color(0xFFFF0000);
-      print('*** TOP YAKALANDI! ***');
+      print('*** TOP YAKALANDI! Distance: ${distance.toStringAsFixed(1)}, Radius+15: ${radius + 15} ***');
       return true;
     }
     print('Top yakalanamadı, çok uzak');
