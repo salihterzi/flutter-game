@@ -62,17 +62,45 @@ class MyGame extends FlameGame with HasKeyboardHandlerComponents, TapCallbacks, 
   
   void _addRandomTargetBalls() {
     final random = Random();
+    List<Vector2> positions = [];
+    const double ballRadius = 20;
+    const double minDistance = ballRadius * 2 + 2; // Minimum mesafe (çaplar + 2px)
+    
     for (int i = 1; i <= 8; i++) {
-      // Rastgele pozisyon (üst yarı ekran)
-      double x = 30 + random.nextDouble() * (size.x - 60); // 30px kenarlardan
-      double y = 50 + random.nextDouble() * (size.y / 2); // Üst yarı ekran
+      Vector2 newPosition;
+      int attempts = 0;
+      const int maxAttempts = 100;
+      
+      do {
+        // Rastgele pozisyon (üst yarı ekran, kenarlardan uzak)
+        double x = ballRadius + 10 + random.nextDouble() * (size.x - 2 * ballRadius - 20);
+        double y = 50 + ballRadius + random.nextDouble() * (size.y / 2 - ballRadius - 50);
+        newPosition = Vector2(x, y);
+        attempts++;
+        
+        // Maksimum deneme sayısına ulaşıldıysa zorla yerleştir
+        if (attempts >= maxAttempts) {
+          break;
+        }
+      } while (_isPositionTooClose(newPosition, positions, minDistance));
+      
+      positions.add(newPosition);
       
       add(TargetBall(
-        position: Vector2(x, y),
+        position: newPosition,
         ballNumber: i,
         gameRef: this,
       ));
     }
+  }
+  
+  bool _isPositionTooClose(Vector2 newPosition, List<Vector2> existingPositions, double minDistance) {
+    for (Vector2 existingPosition in existingPositions) {
+      if ((newPosition - existingPosition).length < minDistance) {
+        return true;
+      }
+    }
+    return false;
   }
 
   void updateDebugInfo(double power, double angle) {
@@ -407,6 +435,9 @@ class TargetBall extends CircleComponent with HasGameRef<MyGame> {
       // Pozisyonu güncelle
       position.add(velocity * dt);
       
+      // Diğer TargetBall'larla çarpışma kontrolü
+      _checkOtherTargetBallCollisions();
+      
       // Duvar çarpışmaları
       if (position.x - radius <= 0 || position.x + radius >= gameRef.size.x) {
         velocity.x = -velocity.x * 0.7;
@@ -422,6 +453,53 @@ class TargetBall extends CircleComponent with HasGameRef<MyGame> {
       if (velocity.length < 5) {
         velocity = Vector2.zero();
         isMoving = false;
+      }
+    }
+  }
+  
+  void _checkOtherTargetBallCollisions() {
+    // Oyundaki diğer TargetBall'ları kontrol et
+    for (final component in gameRef.children) {
+      if (component is TargetBall && component != this) {
+        double distance = (position - component.position).length;
+        double minDistance = radius + component.radius;
+        
+        if (distance < minDistance && distance > 0) {
+          // Çarpışma gerçekleşti!
+          Vector2 normal = (component.position - position).normalized();
+          
+          // Her iki topun da hızını hesapla
+          double mySpeed = velocity.length;
+          double otherSpeed = component.velocity.length;
+          
+          // Eğer diğer top hareket etmiyorsa, ona hızımın 3/4'ünü ver
+          if (!component.isMoving) {
+            Vector2 newVelocity = normal * mySpeed * 0.75;
+            component.startMoving(newVelocity);
+            // Kendi hızımı 1/4'e düşür ve yönünü değiştir
+            velocity = -normal * mySpeed * 0.25;
+          } else {
+            // Her iki top da hareket ediyorsa elastik çarpışma yap
+            Vector2 relativeVelocity = velocity - component.velocity;
+            double velocityAlongNormal = relativeVelocity.dot(normal);
+            
+            // Toplar birbirinden uzaklaşıyorsa çarpışma yok
+            if (velocityAlongNormal > 0) break;
+            
+            // Hız transferi (basit elastik çarpışma)
+            Vector2 impulse = normal * velocityAlongNormal;
+            velocity -= impulse;
+            component.velocity += impulse;
+          }
+          
+          // Topları birbirinden ayır (overlap'i düzelt)
+          Vector2 separation = normal * (minDistance - distance) * 0.5;
+          position -= separation;
+          component.position += separation;
+          
+          print('TargetBall çarpışması! Top ${ballNumber} vs Top ${component.ballNumber}');
+          break; // Bir çarpışma yeterli
+        }
       }
     }
   }
