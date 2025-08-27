@@ -1,122 +1,443 @@
+import 'package:flame/game.dart';
 import 'package:flutter/material.dart';
+import 'package:flame/events.dart';
+import 'package:flame/components.dart';
+import 'dart:math';
 
 void main() {
-  runApp(const MyApp());
+  runApp(GameApp());
 }
 
-class MyApp extends StatelessWidget {
-  const MyApp({super.key});
-
-  // This widget is the root of your application.
+class GameApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Flutter Demo',
-      theme: ThemeData(
-        // This is the theme of your application.
-        //
-        // TRY THIS: Try running your application with "flutter run". You'll see
-        // the application has a purple toolbar. Then, without quitting the app,
-        // try changing the seedColor in the colorScheme below to Colors.green
-        // and then invoke "hot reload" (save your changes or press the "hot
-        // reload" button in a Flutter-supported IDE, or press "r" if you used
-        // the command line to start the app).
-        //
-        // Notice that the counter didn't reset back to zero; the application
-        // state is not lost during the reload. To reset the state, use hot
-        // restart instead.
-        //
-        // This works for code too, not just values: Most code changes can be
-        // tested with just a hot reload.
-        colorScheme: ColorScheme.fromSeed(seedColor: Colors.deepPurple),
-      ),
-      home: const MyHomePage(title: 'Flutter Demo Home Page'),
+      title: 'Flutter Game',
+      home: GameWidget<MyGame>.controlled(gameFactory: MyGame.new),
+      debugShowCheckedModeBanner: false,
     );
   }
 }
 
-class MyHomePage extends StatefulWidget {
-  const MyHomePage({super.key, required this.title});
-
-  // This widget is the home page of your application. It is stateful, meaning
-  // that it has a State object (defined below) that contains fields that affect
-  // how it looks.
-
-  // This class is the configuration for the state. It holds the values (in this
-  // case the title) provided by the parent (in this case the App widget) and
-  // used by the build method of the State. Fields in a Widget subclass are
-  // always marked "final".
-
-  final String title;
-
+class MyGame extends FlameGame with HasKeyboardHandlerComponents, TapCallbacks, DragCallbacks {
+  late TextComponent debugText;
+  SimpleBall? simpleBall;
+  
   @override
-  State<MyHomePage> createState() => _MyHomePageState();
-}
-
-class _MyHomePageState extends State<MyHomePage> {
-  int _counter = 0;
-
-  void _incrementCounter() {
-    setState(() {
-      // This call to setState tells the Flutter framework that something has
-      // changed in this State, which causes it to rerun the build method below
-      // so that the display can reflect the updated values. If we changed
-      // _counter without calling setState(), then the build method would not be
-      // called again, and so nothing would appear to happen.
-      _counter++;
-    });
-  }
-
+  Color backgroundColor() => const Color(0xFF333333);
+  
   @override
-  Widget build(BuildContext context) {
-    // This method is rerun every time setState is called, for instance as done
-    // by the _incrementCounter method above.
-    //
-    // The Flutter framework has been optimized to make rerunning build methods
-    // fast, so that you can just rebuild anything that needs updating rather
-    // than having to individually change instances of widgets.
-    return Scaffold(
-      appBar: AppBar(
-        // TRY THIS: Try changing the color here to a specific color (to
-        // Colors.amber, perhaps?) and trigger a hot reload to see the AppBar
-        // change color while the other colors stay the same.
-        backgroundColor: Theme.of(context).colorScheme.inversePrimary,
-        // Here we take the value from the MyHomePage object that was created by
-        // the App.build method, and use it to set our appbar title.
-        title: Text(widget.title),
-      ),
-      body: Center(
-        // Center is a layout widget. It takes a single child and positions it
-        // in the middle of the parent.
-        child: Column(
-          // Column is also a layout widget. It takes a list of children and
-          // arranges them vertically. By default, it sizes itself to fit its
-          // children horizontally, and tries to be as tall as its parent.
-          //
-          // Column has various properties to control how it sizes itself and
-          // how it positions its children. Here we use mainAxisAlignment to
-          // center the children vertically; the main axis here is the vertical
-          // axis because Columns are vertical (the cross axis would be
-          // horizontal).
-          //
-          // TRY THIS: Invoke "debug painting" (choose the "Toggle Debug Paint"
-          // action in the IDE, or press "p" in the console), to see the
-          // wireframe for each widget.
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: <Widget>[
-            const Text('You have pushed the button this many times:'),
-            Text(
-              '$_counter',
-              style: Theme.of(context).textTheme.headlineMedium,
-            ),
-          ],
+  Future<void> onLoad() async {
+    super.onLoad();
+    
+    // Zemin oluştur
+    add(RectangleComponent(
+      size: Vector2(size.x, 40),
+      position: Vector2(0, size.y - 40),
+      paint: Paint()..color = Colors.brown,
+    ));
+    
+    // Basit beyaz top ekle
+    simpleBall = SimpleBall(
+      position: Vector2(size.x / 2, size.y / 2),
+      gameRef: this,
+    );
+    add(simpleBall!);
+    
+    debugText = TextComponent(
+      text: 'Güç: 0, Açı: 0°',
+      position: Vector2(20, 50),
+      textRenderer: TextPaint(
+        style: const TextStyle(
+          color: Colors.white,
+          fontSize: 16,
         ),
       ),
-      floatingActionButton: FloatingActionButton(
-        onPressed: _incrementCounter,
-        tooltip: 'Increment',
-        child: const Icon(Icons.add),
-      ), // This trailing comma makes auto-formatting nicer for build methods.
+    );
+    add(debugText);
+    
+    // Rastgele hedef toplar ekle
+    _addRandomTargetBalls();
+  }
+  
+  void _addRandomTargetBalls() {
+    final random = Random();
+    for (int i = 1; i <= 8; i++) {
+      // Rastgele pozisyon (üst yarı ekran)
+      double x = 30 + random.nextDouble() * (size.x - 60); // 30px kenarlardan
+      double y = 50 + random.nextDouble() * (size.y / 2); // Üst yarı ekran
+      
+      add(TargetBall(
+        position: Vector2(x, y),
+        ballNumber: i,
+        gameRef: this,
+      ));
+    }
+  }
+
+  void updateDebugInfo(double power, double angle) {
+    debugText.text = 'Güç: ${power.toStringAsFixed(1)}, Açı: ${angle.toStringAsFixed(1)}°';
+  }
+
+}
+
+class SimpleBall extends CircleComponent with HasGameRef<MyGame>, TapCallbacks, DragCallbacks {
+  Vector2 velocity = Vector2.zero();
+  final double bounceFactor = 0.7;
+  final double friction = 0.98;
+  bool isLaunched = false;
+  bool isDragging = false;
+  Vector2 initialPosition = Vector2.zero();
+  Vector2 dragStartPosition = Vector2.zero();
+  Vector2 totalDragOffset = Vector2.zero();
+  
+  SimpleBall({
+    required Vector2 position,
+    required MyGame gameRef,
+  }) : super(
+    radius: 25, // Büyütüldü
+    position: position,
+    paint: Paint()..color = Colors.white,
+  ) {
+    initialPosition = position.clone();
+  }
+  
+  @override
+  bool onTapDown(TapDownEvent event) {
+    print('SimpleBall.onTapDown çağrıldı!');
+    // event.localPosition top bileşenine göre relative pozisyon veriyor
+    Vector2 relativeTapPos = event.localPosition;
+    double distance = relativeTapPos.length; // Topun merkezinden uzaklık
+    print('Relative Tap: $relativeTapPos, Mesafe: $distance, Radius: $radius');
+    
+    // Topun sınırları + biraz tolerans ile yakalama
+    if (distance <= radius + 10) {
+      isDragging = true;
+      dragStartPosition = position.clone(); // Global pozisyon
+      totalDragOffset = Vector2.zero();
+      paint = Paint()..color = const Color(0xFFFF0000);
+      print('*** TOP YAKALANDI! ***');
+      return true;
+    }
+    print('Top yakalanamadı, çok uzak');
+    return false;
+  }
+  
+  @override
+  bool onDragUpdate(DragUpdateEvent event) {
+    print('onDragUpdate çağrıldı - isDragging: $isDragging, isLaunched: $isLaunched');
+    if (isDragging && !isLaunched) {
+      // Toplam drag offset'i hesapla
+      totalDragOffset += event.localDelta;
+      
+      // Güncel pozisyonu hesapla
+      Vector2 currentDragPos = dragStartPosition + totalDragOffset;
+      
+      // Maksimum 100 piksel çekilme sınırlaması
+      Vector2 direction = currentDragPos - initialPosition;
+      double maxDistance = 100;
+      
+      if (direction.length > maxDistance) {
+        direction = direction.normalized() * maxDistance;
+        currentDragPos = initialPosition + direction;
+      }
+      
+      position = currentDragPos;
+      
+      // Debug bilgileri
+      double power = (direction.length / maxDistance) * 100;
+      double angle = (atan2(direction.y, direction.x) * 180 / pi);
+      game.updateDebugInfo(power, angle);
+      
+      print('*** ÇEKİLİYOR - Toplam offset: ${totalDragOffset.length.toStringAsFixed(1)}, Mesafe: ${direction.length.toStringAsFixed(1)}, Güç: ${power.toStringAsFixed(1)} ***');
+      
+      return true;
+    }
+    return false;
+  }
+  
+  @override
+  bool onDragEnd(DragEndEvent event) {
+    if (isDragging && !isLaunched) {
+      isDragging = false;
+      
+      // Fırlatma vektörü (çekilme yönünün TAMAMEN tersi)
+      Vector2 dragDirection = position - initialPosition; // Çekilme yönü
+      Vector2 launchDirection = -dragDirection; // Tam ters yön
+      double maxDistance = 100; // Maksimum mesafe 100 piksel
+      double power = (launchDirection.length / maxDistance) * 100; // 0-100 arası güç
+      
+      // Topu fırlat
+      if (launchDirection.length > 5) { // Minimum çekilme mesafesi
+        // Hızı beş katına çıkar
+        double baseSpeed = 25; // Temel hız artırıldı (5 → 25)
+        velocity = launchDirection.normalized() * power * baseSpeed;
+        isLaunched = true;
+        print('Fırlatıldı! Güç: ${power.toStringAsFixed(1)}, Hız: ${(power * baseSpeed).toStringAsFixed(1)}');
+      }
+      
+      paint = Paint()..color = Colors.white;
+      return true;
+    }
+    return false;
+  }
+  
+  @override
+  void update(double dt) {
+    super.update(dt);
+    
+    if (isLaunched) {
+      // Sürtünme
+      velocity *= friction;
+      
+      // Pozisyon güncelle
+      position.add(velocity * dt);
+      
+      // Duvar çarpışmaları
+      if (position.x - radius <= 0 || position.x + radius >= gameRef.size.x) {
+        velocity.x = -velocity.x * bounceFactor;
+        position.x = position.x - radius <= 0 ? radius : gameRef.size.x - radius;
+      }
+      
+      if (position.y - radius <= 0 || position.y + radius >= gameRef.size.y - 40) {
+        velocity.y = -velocity.y * bounceFactor;
+        position.y = position.y - radius <= 0 ? radius : gameRef.size.y - 40 - radius;
+      }
+      
+      // TargetBall çarpışma kontrolü
+      _checkTargetBallCollisions();
+      
+      // Durma ve tekrar çekilebilir hale getirme
+      if (velocity.length < 5) {
+        velocity = Vector2.zero();
+        isLaunched = false; // Artık tekrar çekilebilir
+        initialPosition = position.clone(); // Yeni başlangıç noktası
+        print('Top durdu - tekrar çekilebilir hale geldi');
+      }
+    }
+  }
+  
+  void _checkTargetBallCollisions() {
+    // Oyundaki tüm TargetBall'ları kontrol et
+    for (final component in gameRef.children) {
+      if (component is TargetBall) {
+        double distance = (position - component.position).length;
+        double minDistance = radius + component.radius;
+        
+        if (distance < minDistance && distance > 0) {
+          // Çarpışma gerçekleşti!
+          Vector2 normal = (component.position - position).normalized();
+          
+          // SimpleBall'un hızını 1/4'e düşür ve yönünü değiştir
+          velocity = -normal * velocity.length * 0.25;
+          
+          // TargetBall'a hızın 3/4'ünü ver
+          Vector2 targetVelocity = normal * velocity.length * 3;
+          component.startMoving(targetVelocity);
+          
+          // Topları birbirinden ayır (overlap'i düzelt)
+          Vector2 separation = normal * (minDistance - distance) * 0.5;
+          position -= separation;
+          component.position += separation;
+          
+          print('Çarpışma! SimpleBall hız: ${velocity.length.toStringAsFixed(1)}, TargetBall hız: ${targetVelocity.length.toStringAsFixed(1)}');
+          break; // Bir çarpışma yeterli
+        }
+      }
+    }
+  }
+  
+  @override
+  void render(Canvas canvas) {
+    super.render(canvas);
+    
+    // Siyah çerçeve - topun merkezinde
+    canvas.drawCircle(
+      Offset(radius, radius),
+      radius - 1,
+      Paint()
+        ..color = Colors.black
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2,
+    );
+    
+    // Çekilme çizgisi - topun merkezinden başlar
+    if (isDragging && !isLaunched) {
+      canvas.drawLine(
+        Offset(radius, radius), // Topun merkezi
+        (initialPosition - position + Vector2(radius, radius)).toOffset(), // Çekilme vektörü
+        Paint()
+          ..color = Colors.red.withOpacity(0.7)
+          ..strokeWidth = 4,
+      );
+    }
+  }
+}
+
+class ProjectileBall extends CircleComponent with HasGameRef<MyGame> {
+  Vector2 velocity = Vector2.zero();
+  final double bounceFactor = 0.7; // Sekme faktörü
+  final double friction = 0.98; // Sürtünme katsayısı (yüksek = az sürtünme)
+  bool isLaunched = false;
+  
+  ProjectileBall({
+    required Vector2 position,
+    required MyGame gameRef,
+  }) : super(
+    radius: 12,
+    position: position,
+    paint: Paint()..color = Colors.white,
+  );
+  
+  void launch(Vector2 initialVelocity) {
+    velocity = initialVelocity;
+    isLaunched = true;
+  }
+  
+  @override
+  void update(double dt) {
+    super.update(dt);
+    
+    // Sadece fırlatıldıktan sonra fizik uygula
+    if (!isLaunched) return;
+    
+    // Sürtünme ile hızı azalt (her frame)
+    velocity *= friction;
+    
+    // Pozisyonu güncelle
+    position.add(velocity * dt);
+    
+    // Alt kenar çarpışması
+    if (position.y + radius >= gameRef.size.y - 40) {
+      position.y = gameRef.size.y - 40 - radius;
+      velocity.y = -velocity.y * bounceFactor;
+    }
+    
+    // Sol kenar çarpışması
+    if (position.x - radius <= 0) {
+      position.x = radius;
+      velocity.x = -velocity.x * bounceFactor;
+    }
+    
+    // Sağ kenar çarpışması  
+    if (position.x + radius >= gameRef.size.x) {
+      position.x = gameRef.size.x - radius;
+      velocity.x = -velocity.x * bounceFactor;
+    }
+    
+    // Üst kenar çarpışması
+    if (position.y - radius <= 0) {
+      position.y = radius;
+      velocity.y = -velocity.y * bounceFactor;
+    }
+    
+    // Çok yavaşladığında durdur (optimizasyon)
+    if (velocity.length < 10) {
+      velocity = Vector2.zero();
+    }
+  }
+  
+  @override
+  void render(Canvas canvas) {
+    super.render(canvas);
+    
+    // Siyah çerçeve
+    canvas.drawCircle(
+      Offset.zero,
+      radius,
+      Paint()
+        ..color = Colors.black
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2,
+    );
+  }
+}
+
+
+class TargetBall extends CircleComponent with HasGameRef<MyGame> {
+  final int ballNumber;
+  late TextComponent numberText;
+  Vector2 velocity = Vector2.zero();
+  final double friction = 0.98;
+  bool isMoving = false;
+  
+  TargetBall({
+    required Vector2 position,
+    required this.ballNumber,
+    required MyGame gameRef,
+  }) : super(
+    radius: 20,
+    position: position,
+    paint: Paint()..color = Colors.orange,
+  );
+
+  @override
+  Future<void> onLoad() async {
+    super.onLoad();
+    
+    // Topun merkezinde numara (beyaz yazı)
+    numberText = TextComponent(
+      text: '$ballNumber',
+      position: Vector2(radius, radius),
+      textRenderer: TextPaint(
+        style: const TextStyle(
+          color: Colors.white,
+          fontSize: 18,
+          fontWeight: FontWeight.bold,
+        ),
+      ),
+    );
+    numberText.anchor = Anchor.center;
+    add(numberText);
+  }
+  
+  void startMoving(Vector2 initialVelocity) {
+    velocity = initialVelocity;
+    isMoving = true;
+  }
+  
+  @override
+  void update(double dt) {
+    super.update(dt);
+    
+    if (isMoving) {
+      // Sürtünme ile hızı azalt
+      velocity *= friction;
+      
+      // Pozisyonu güncelle
+      position.add(velocity * dt);
+      
+      // Duvar çarpışmaları
+      if (position.x - radius <= 0 || position.x + radius >= gameRef.size.x) {
+        velocity.x = -velocity.x * 0.7;
+        position.x = position.x - radius <= 0 ? radius : gameRef.size.x - radius;
+      }
+      
+      if (position.y - radius <= 0 || position.y + radius >= gameRef.size.y - 40) {
+        velocity.y = -velocity.y * 0.7;
+        position.y = position.y - radius <= 0 ? radius : gameRef.size.y - 40 - radius;
+      }
+      
+      // Çok yavaşladığında durdur
+      if (velocity.length < 5) {
+        velocity = Vector2.zero();
+        isMoving = false;
+      }
+    }
+  }
+  
+  @override
+  void render(Canvas canvas) {
+    super.render(canvas);
+
+    // Siyah çerçeve - topun merkezinde
+    canvas.drawCircle(
+      Offset(radius, radius),
+      radius - 1,
+      Paint()
+        ..color = Colors.black
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2,
     );
   }
 }
