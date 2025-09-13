@@ -188,6 +188,7 @@ class SimpleBall extends CircleComponent with HasGameRef<MyGame>, TapCallbacks, 
   bool isShrinking = false;
   double originalRadius = 25;
   double shrinkSpeed = 100.0; // piksel/saniye
+  final double mass = 1.0; // Beyaz topun kütlesi
   
   SimpleBall({
     required Vector2 position,
@@ -263,7 +264,7 @@ class SimpleBall extends CircleComponent with HasGameRef<MyGame>, TapCallbacks, 
       game.updateDebugInfo(power, angle);
       
       print('*** ÇEKİLİYOR - Toplam offset: ${totalDragOffset.length.toStringAsFixed(1)}, Mesafe: ${direction.length.toStringAsFixed(1)}, Güç: ${power.toStringAsFixed(1)} ***');
-      
+ 
       return true;
     }
     return false;
@@ -319,29 +320,48 @@ class SimpleBall extends CircleComponent with HasGameRef<MyGame>, TapCallbacks, 
     if (isLaunched && !isShrinking) {
       // Sürtünme
       velocity *= friction;
+
+      // Sürekli çarpışma tespiti için adım adım hareket
+      Vector2 movement = velocity * dt;
+      double stepSize = 5.0; // Her adımda maksimum 5 piksel
+      double totalDistance = movement.length;
       
-      // Pozisyon güncelle
-      position.add(velocity * dt);
+      if (totalDistance > stepSize) {
+        // Büyük hareketleri küçük adımlara böl
+        int steps = (totalDistance / stepSize).ceil();
+        Vector2 stepMovement = movement / steps.toDouble();
+        
+        for (int i = 0; i < steps; i++) {
+          position.add(stepMovement);
+          // Her adımda çarpışma kontrolü
+          _checkTargetBallCollisions();
+        }
+      } else {
+        // Küçük hareketler için normal güncelleme
+        position.add(movement);
+        // Normal hızda da çarpışma kontrolü
+        _checkTargetBallCollisions();
+      }
       
-      // Duvar çarpışmaları
-      // Sol kenar (topun merkezi + radius)
-      if (position.x + radius <= radius) {
+      // Duvar çarpışmaları - Fiziksel olarak doğru yansıma
+      // Sol kenar
+      if (position.x <= 0 && velocity.x < 0) {
         velocity.x = -velocity.x * bounceFactor;
         position.x = 0;
       }
-      // Sağ kenar (topun merkezi + radius)
-      if (position.x + radius >= gameRef.size.x) {
+      // Sağ kenar
+      if (position.x + radius * 2 >= gameRef.size.x && velocity.x > 0) {
         velocity.x = -velocity.x * bounceFactor;
         position.x = gameRef.size.x - radius * 2;
       }
       
-      // Üst kenar (topun merkezi + radius)
-      if (position.y + radius <= radius) {
+      // Üst kenar
+      if (position.y <= 0 && velocity.y < 0) {
         velocity.y = -velocity.y * bounceFactor;
         position.y = 0;
       }
-      // Alt kenar (topun merkezi + radius)
-      if (position.y + radius >= gameRef.size.y - 40) {
+      // Alt kenar
+      if (position.y + radius * 2 >= gameRef.size.y - 40 && velocity.y > 0) {
         velocity.y = -velocity.y * bounceFactor;
         position.y = gameRef.size.y - 40 - radius * 2;
       }
@@ -379,51 +399,72 @@ class SimpleBall extends CircleComponent with HasGameRef<MyGame>, TapCallbacks, 
   }
   
   void _checkTargetBallCollisions() {
+    // Çekilirken çarpışma kontrolü yapma
+    if (isDragging) return;
+    
     // Oyundaki tüm TargetBall'ları kontrol et
     for (final component in gameRef.children) {
       if (component is TargetBall) {
-        double distance = (position - component.position).length;
+        Vector2 ballCenter1 = position + Vector2(radius, radius);
+        Vector2 ballCenter2 = component.position + Vector2(component.radius, component.radius);
+        double distance = (ballCenter1 - ballCenter2).length;
         double minDistance = radius + component.radius;
         
-        // Çarpışma cooldown kontrolü (0.1 saniye)
-        double currentTime = DateTime.now().millisecondsSinceEpoch / 1000.0;
-        if (distance < minDistance && distance > 0 && (currentTime - lastCollisionTime) > 0.1) {
-          lastCollisionTime = currentTime;
+        // Çarpışma kontrolü - cooldown'ı kaldırıyoruz
+        if (distance < minDistance && distance > 0.1) { // 0.1 sıfıra bölünmeyi önlemek için
           // Çarpışma gerçekleşti!
-          Vector2 normal = (component.position - position).normalized();
+          Vector2 normal = (ballCenter2 - ballCenter1).normalized();
           
-          // Önce topları birbirinden kesin olarak ayır
+          // Topları kesin olarak birbirinden ayır
           double overlapAmount = minDistance - distance;
-          Vector2 separation = normal * (overlapAmount + 2); // +2 piksel ekstra mesafe
-          position -= separation * 0.6;
-          component.position += separation * 0.4;
+          Vector2 separation = normal * (overlapAmount + 3); // Daha fazla ayırma
           
-          // Sadece toplar birbirine yaklaşıyorsa çarpışma uygula
-          double relativeSpeed = velocity.dot(normal);
-          if (relativeSpeed > 0) { // Sadece yaklaşma durumunda
-            // Basitleştirilmiş çarpışma fiziği
-            double mySpeed = velocity.length;
-            
-            // SimpleBall'u geri sıçrat
-            velocity = -normal * mySpeed * 0.6 + velocity * 0.2;
-            
-            // TargetBall'u ileri it
-            Vector2 targetVelocity = normal * mySpeed * 0.8;
-            component.startMoving(targetVelocity);
-            
-            // Minimum hız garantisi (yapışmayı önlemek için)
-            if (velocity.length < 20) {
-              velocity = -normal * 20;
-            }
+          // Hız bazlı ayırma - hızlı toplar daha fazla ayrılır
+          double relativeSpeed = (velocity - component.velocity).length;
+          double separationFactor = 0.5 + (relativeSpeed * 0.001).clamp(0, 0.3);
+          
+          position -= separation * separationFactor;
+          component.position += separation * (1 - separationFactor);
+          
+          // Momentum korunumu ile elastik çarpışma
+          Vector2 v1 = velocity;
+          Vector2 v2 = component.isMoving ? component.velocity : Vector2.zero();
+          double m1 = mass;
+          double m2 = component.mass;
+          
+          // Normal ve teğet bileşenleri hesapla
+          double v1n = v1.dot(normal);
+          double v2n = v2.dot(normal);
+          
+          // Çarpışma fiziğini her zaman uygula
+          // Teğet vektör
+          Vector2 tangent = Vector2(-normal.y, normal.x);
+          double v1t = v1.dot(tangent);
+          double v2t = v2.dot(tangent);
+          
+          // Elastik çarpışma formülleri (enerji kaybı ile)
+          double restitution = 0.85; // Sekme katsayısı
+          double v1n_new = ((m1 - m2) * v1n + 2 * m2 * v2n) / (m1 + m2);
+          double v2n_new = ((m2 - m1) * v2n + 2 * m1 * v1n) / (m1 + m2);
+          
+          // Yeni hızları oluştur
+          velocity = normal * v1n_new * restitution + tangent * v1t;
+          Vector2 targetNewVelocity = normal * v2n_new * restitution + tangent * v2t;
+          
+          // TargetBall'u hareket ettir
+          component.startMoving(targetNewVelocity);
+          
+          // Minimum hız kontrolü
+          if (velocity.length < 10) {
+            velocity = -normal * 15;
           }
           
-          // Ek güvenlik - topları daha da uzaklaştır
-          Vector2 extraSeparation = normal * 3;
-          position -= extraSeparation;
-          component.position += extraSeparation;
+          // Ekstra güvenlik - topları tekrar ayır
+          Vector2 finalSeparation = normal * 2;
+          position -= finalSeparation;
           
-          print('Çarpışma! SimpleBall hız: ${velocity.length.toStringAsFixed(1)}');
-          break; // Bir çarpışma yeterli
+          print('Fiziksel çarpışma! SimpleBall: ${velocity.length.toStringAsFixed(1)}, TargetBall ${component.ballNumber}: ${component.velocity.length.toStringAsFixed(1)}');
+          break;
         }
       }
     }
@@ -567,6 +608,7 @@ class TargetBall extends CircleComponent with HasGameRef<MyGame> {
   bool isShrinking = false;
   double originalRadius = 20;
   double shrinkSpeed = 80.0; // piksel/saniye
+  final double mass = 0.8; // TargetBall'un kütlesi (SimpleBall'dan hafif)
   
   TargetBall({
     required Vector2 position,
@@ -622,11 +664,27 @@ class TargetBall extends CircleComponent with HasGameRef<MyGame> {
       // Sürtünme ile hızı azalt
       velocity *= friction;
       
-      // Pozisyonu güncelle
-      position.add(velocity * dt);
+      // Sürekli çarpışma tespiti için adım adım hareket
+      Vector2 movement = velocity * dt;
+      double stepSize = 5.0; // Her adımda maksimum 5 piksel
+      double totalDistance = movement.length;
       
-      // Diğer TargetBall'larla çarpışma kontrolü
-      _checkOtherTargetBallCollisions();
+      if (totalDistance > stepSize) {
+        // Büyük hareketleri küçük adımlara böl
+        int steps = (totalDistance / stepSize).ceil();
+        Vector2 stepMovement = movement / steps.toDouble();
+        
+        for (int i = 0; i < steps; i++) {
+          position.add(stepMovement);
+          // Her adımda çarpışma kontrolü
+          _checkOtherTargetBallCollisions();
+        }
+      } else {
+        // Küçük hareketler için normal güncelleme
+        position.add(movement);
+        // Diğer TargetBall'larla çarpışma kontrolü
+        _checkOtherTargetBallCollisions();
+      }
       
       // Hole gravitational pull etkisi
       if (gameRef.hole != null) {
@@ -636,25 +694,25 @@ class TargetBall extends CircleComponent with HasGameRef<MyGame> {
       // Hole çarpışma kontrolü
       _checkHoleCollision();
       
-      // Duvar çarpışmaları
-      // Sol kenar (topun merkezi + radius)
-      if (position.x + radius <= radius) {
+      // Duvar çarpışmaları - Fiziksel olarak doğru yansıma
+      // Sol kenar
+      if (position.x <= 0 && velocity.x < 0) {
         velocity.x = -velocity.x * 0.85;
         position.x = 0;
       }
-      // Sağ kenar (topun merkezi + radius)
-      if (position.x + radius >= gameRef.size.x) {
+      // Sağ kenar
+      if (position.x + radius * 2 >= gameRef.size.x && velocity.x > 0) {
         velocity.x = -velocity.x * 0.85;
         position.x = gameRef.size.x - radius * 2;
       }
       
-      // Üst kenar (topun merkezi + radius)
-      if (position.y + radius <= radius) {
+      // Üst kenar
+      if (position.y <= 0 && velocity.y < 0) {
         velocity.y = -velocity.y * 0.85;
         position.y = 0;
       }
-      // Alt kenar (topun merkezi + radius)
-      if (position.y + radius >= gameRef.size.y - 40) {
+      // Alt kenar
+      if (position.y + radius * 2 >= gameRef.size.y - 40 && velocity.y > 0) {
         velocity.y = -velocity.y * 0.85;
         position.y = gameRef.size.y - 40 - radius * 2;
       }
@@ -682,73 +740,73 @@ class TargetBall extends CircleComponent with HasGameRef<MyGame> {
     // Oyundaki diğer TargetBall'ları kontrol et
     for (final component in gameRef.children) {
       if (component is TargetBall && component != this) {
-        double distance = (position - component.position).length;
+        Vector2 ballCenter1 = position + Vector2(radius, radius);
+        Vector2 ballCenter2 = component.position + Vector2(component.radius, component.radius);
+        double distance = (ballCenter1 - ballCenter2).length;
         double minDistance = radius + component.radius;
 
-        // Çarpışma cooldown kontrolü (0.15 saniye)
-        double currentTime = DateTime.now().millisecondsSinceEpoch / 1000.0;
-        if (distance < minDistance && distance > 0 && 
-            (currentTime - lastCollisionTime) > 0.15 && 
-            (currentTime - component.lastCollisionTime) > 0.15) {
-          lastCollisionTime = currentTime;
-          component.lastCollisionTime = currentTime;
+        // Çarpışma kontrolü - cooldown'ı kaldırıyoruz
+        if (distance < minDistance && distance > 0.1) { // 0.1 sıfıra bölünmeyi önlemek için
           
           // Çarpışma gerçekleşti!
-          Vector2 normal = (component.position - position).normalized();
+          Vector2 normal = (ballCenter2 - ballCenter1).normalized();
           
-          // Her iki topun da hızını hesapla
-          double mySpeed = velocity.length;
-          double otherSpeed = component.velocity.length;
-          
-          // Gelişmiş elastik çarpışma fiziği
-          double mass1 = 0.8; // Bu topun kütlesi
-          double mass2 = 0.8; // Diğer topun kütlesi
-          
-          // Eğer diğer top durgunsa
-          if (!component.isMoving) {
-            // Momentum korunumu ile hesapla
-            double v1 = velocity.dot(normal);
-            double v2 = 0;
-
-            double newV1 = ((mass1 - mass2) * v1 + 2 * mass2 * v2) / (mass1 + mass2);
-            double newV2 = ((mass2 - mass1) * v2 + 2 * mass1 * v1) / (mass1 + mass2);
-
-            Vector2 v1Perp = velocity - normal * v1;
-            velocity = v1Perp + normal * newV1 * 0.85; // Enerji kaybı
-  
-            Vector2 newVelocity = normal * newV2 * 0.9;
-            component.startMoving(newVelocity);
-          } else {
-            // Her iki top da hareket ediyorsa
-            Vector2 relativeVelocity = velocity - component.velocity;
-            double velocityAlongNormal = relativeVelocity.dot(normal);
-            
-            // Toplar birbirinden uzaklaşıyorsa çarpışma yok
-            if (velocityAlongNormal > 0) break;
-            
-            // İyileştirilmiş elastik çarpışma
-            double restitution = 0.8; // Sekme katsayısı
-            Vector2 impulse = normal * velocityAlongNormal * restitution;
-            velocity -= impulse * (mass2 / (mass1 + mass2));
-            component.velocity += impulse * (mass1 / (mass1 + mass2));
-          }
-
-          // Topları birbirinden kesin olarak ayır
+          // Topları kesin olarak birbirinden ayır
           double overlapAmount = minDistance - distance;
-          // Ekstra mesafe ekle ki toplar tam olarak ayrılsın
-          Vector2 separation = normal * (overlapAmount + 3) * 0.6; // +3 piksel ekstra
-          position -= separation * 0.5;
-          component.position += separation * 0.5;
+          Vector2 separation = normal * (overlapAmount + 3); // Daha fazla ayırma
           
-          // Eğer hala çok yakınlarsa zorla uzaklaştır
-          double newDistance = (position - component.position).length;
-          if (newDistance < minDistance + 1) {
-            Vector2 forceSeparation = normal * 5; // 5 piksel zorla ayrılma
-            position -= forceSeparation;
-            component.position += forceSeparation;
+          // Hız bazlı ayırma
+          double relativeSpeed = (velocity - component.velocity).length;
+          double separationFactor = 0.5 + (relativeSpeed * 0.001).clamp(0, 0.3);
+          
+          position -= separation * separationFactor;
+          component.position += separation * (1 - separationFactor);
+          
+          // Momentum korunumu ile elastik çarpışma
+          Vector2 v1 = velocity;
+          Vector2 v2 = component.velocity;
+          double m1 = mass;
+          double m2 = component.mass;
+          
+          // Normal ve teğet bileşenleri hesapla
+          double v1n = v1.dot(normal);
+          double v2n = v2.dot(normal);
+          
+          // Çarpışma fiziğini her zaman uygula
+          // Teğet vektör
+          Vector2 tangent = Vector2(-normal.y, normal.x);
+          double v1t = v1.dot(tangent);
+          double v2t = v2.dot(tangent);
+          
+          // Elastik çarpışma formülleri (enerji kaybı ile)
+          double restitution = 0.85; // Sekme katsayısı
+          double v1n_new = ((m1 - m2) * v1n + 2 * m2 * v2n) / (m1 + m2);
+          double v2n_new = ((m2 - m1) * v2n + 2 * m1 * v1n) / (m1 + m2);
+          
+          // Yeni hızları oluştur
+          velocity = normal * v1n_new * restitution + tangent * v1t;
+          component.velocity = normal * v2n_new * restitution + tangent * v2t;
+          
+          // Eğer diğer top durgunsa hareket ettir
+          if (!component.isMoving && component.velocity.length > 0) {
+            component.isMoving = true;
           }
-          print('TargetBall çarpışması! Top ${ballNumber} vs Top ${component.ballNumber}');
-          break; // Bir çarpışma yeterli
+          
+          // Minimum hız kontrolü
+          if (velocity.length > 0 && velocity.length < 5) {
+            velocity = velocity.normalized() * 5;
+          }
+          if (component.velocity.length > 0 && component.velocity.length < 5) {
+            component.velocity = component.velocity.normalized() * 5;
+          }
+          
+          // Ekstra güvenlik - topları tekrar ayır
+          Vector2 finalSeparation = normal * 2;
+          position -= finalSeparation;
+          component.position += finalSeparation;
+          
+          print('Fiziksel TargetBall çarpışması! Top ${ballNumber}: ${velocity.length.toStringAsFixed(1)}, Top ${component.ballNumber}: ${component.velocity.length.toStringAsFixed(1)}');
+          break;
         }
       }
     }
