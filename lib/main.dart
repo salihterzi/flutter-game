@@ -2,6 +2,8 @@ import 'package:flame/game.dart';
 import 'package:flutter/material.dart';
 import 'package:flame/events.dart';
 import 'package:flame/components.dart';
+import 'package:flame/particles.dart';
+import 'package:flame_audio/flame_audio.dart';
 import 'dart:math';
 
 void main() {
@@ -35,6 +37,12 @@ class MyGame extends FlameGame with HasKeyboardHandlerComponents, TapCallbacks, 
   @override
   Future<void> onLoad() async {
     super.onLoad();
+    
+    // Ses dosyalarını önceden yükle
+    await FlameAudio.audioCache.loadAll([
+      'shoot.mp3',
+      'hole_entry.mp3',
+    ]);
     
     // Zemin oluştur
     add(RectangleComponent(
@@ -217,6 +225,10 @@ class SimpleBall extends CircleComponent with HasGameRef<MyGame>, TapCallbacks, 
         isLaunched = false;
         initialPosition = position.clone();
       }
+      
+      // Çekilme sesi çal
+      FlameAudio.play('shoot.mp3', volume: 0.3);
+      
       print('*** TOP YAKALANDI! Distance: ${distance.toStringAsFixed(1)}, Radius+15: ${radius + 15} ***');
       return true;
     }
@@ -337,11 +349,27 @@ class SimpleBall extends CircleComponent with HasGameRef<MyGame>, TapCallbacks, 
       // TargetBall çarpışma kontrolü
       _checkTargetBallCollisions();
       
+      // Hole gravitational pull etkisi
+      if (gameRef.hole != null) {
+        gameRef.hole!.applyGravitationalPull(this, dt);
+      }
+      
       // Hole çarpışma kontrolü
       _checkHoleCollision();
       
       // Durma ve tekrar çekilebilir hale getirme
-      if (velocity.length < 5) {
+      // Deliğe yakınsa daha düşük hızda durmasına izin ver
+      double stopThreshold = 5.0;
+      if (gameRef.hole != null) {
+        Vector2 holeCenter = gameRef.hole!.position + Vector2(gameRef.hole!.radius, gameRef.hole!.radius);
+        Vector2 ballCenter = position + Vector2(radius, radius);
+        double distanceToHole = (holeCenter - ballCenter).length;
+        if (distanceToHole <= gameRef.hole!.radius * 2) {
+          stopThreshold = 2.0; // Deliğe yakınsa daha erken durmasın
+        }
+      }
+      
+      if (velocity.length < stopThreshold) {
         velocity = Vector2.zero();
         isLaunched = false; // Artık tekrar çekilebilir
         initialPosition = position.clone(); // Yeni başlangıç noktası
@@ -600,6 +628,11 @@ class TargetBall extends CircleComponent with HasGameRef<MyGame> {
       // Diğer TargetBall'larla çarpışma kontrolü
       _checkOtherTargetBallCollisions();
       
+      // Hole gravitational pull etkisi
+      if (gameRef.hole != null) {
+        gameRef.hole!.applyGravitationalPullTarget(this, dt);
+      }
+      
       // Hole çarpışma kontrolü
       _checkHoleCollision();
       
@@ -627,7 +660,18 @@ class TargetBall extends CircleComponent with HasGameRef<MyGame> {
       }
       
       // Çok yavaşladığında durdur
-      if (velocity.length < 5) {
+      // Deliğe yakınsa daha düşük hızda durmasına izin ver
+      double stopThreshold = 5.0;
+      if (gameRef.hole != null) {
+        Vector2 holeCenter = gameRef.hole!.position + Vector2(gameRef.hole!.radius, gameRef.hole!.radius);
+        Vector2 ballCenter = position + Vector2(radius, radius);
+        double distanceToHole = (holeCenter - ballCenter).length;
+        if (distanceToHole <= gameRef.hole!.radius * 2) {
+          stopThreshold = 2.0; // Deliğe yakınsa daha erken durmasın
+        }
+      }
+      
+      if (velocity.length < stopThreshold) {
         velocity = Vector2.zero();
         isMoving = false;
       }
@@ -793,8 +837,66 @@ class Hole extends CircleComponent with HasGameRef<MyGame> {
     return distance <= radius - 5; // Biraz içeri girmesi gerekiyor
   }
   
+  void applyGravitationalPull(SimpleBall ball, double dt) {
+    Vector2 holeCenter = position + Vector2(radius, radius);
+    Vector2 ballCenter = ball.position + Vector2(ball.radius, ball.radius);
+    Vector2 direction = holeCenter - ballCenter;
+    double distance = direction.length;
+    
+    // Çekim etkisi mesafesi (delik yarıçapının 2 katı)
+    double pullRange = radius * 2;
+    
+    if (distance <= pullRange && distance > radius - 5) {
+      // Çekim kuvveti hesapla (mesafe azaldıkça artar)
+      double pullStrength = (pullRange - distance) / pullRange;
+      double gravityForce = pullStrength * 200.0; // Çekim kuvveti
+      
+      // Çekim yönünde kuvvet uygula
+      Vector2 pullForce = direction.normalized() * gravityForce * dt;
+      ball.velocity += pullForce;
+      
+      // Sürtünmeyi azalt (deliğe yaklaştıkça kaygan hale gelir)
+      ball.velocity *= (1.0 - pullStrength * 0.1);
+    }
+  }
+  
+  void applyGravitationalPullTarget(TargetBall ball, double dt) {
+    Vector2 holeCenter = position + Vector2(radius, radius);
+    Vector2 ballCenter = ball.position + Vector2(ball.radius, ball.radius);
+    Vector2 direction = holeCenter - ballCenter;
+    double distance = direction.length;
+    
+    // Çekim etkisi mesafesi (delik yarıçapının 2 katı)
+    double pullRange = radius * 2;
+    
+    if (distance <= pullRange && distance > radius - 5) {
+      // Çekim kuvveti hesapla (mesafe azaldıkça artar)
+      double pullStrength = (pullRange - distance) / pullRange;
+      double gravityForce = pullStrength * 200.0; // Çekim kuvveti
+      
+      // Çekim yönünde kuvvet uygula
+      Vector2 pullForce = direction.normalized() * gravityForce * dt;
+      ball.velocity += pullForce;
+      
+      // Top hareket halinde değilse harekete geçir
+      if (!ball.isMoving && pullStrength > 0.3) {
+        ball.isMoving = true;
+      }
+      
+      // Sürtünmeyi azalt (deliğe yaklaştıkça kaygan hale gelir)
+      ball.velocity *= (1.0 - pullStrength * 0.1);
+    }
+  }
+  
   void onSimpleBallInHole(SimpleBall ball) {
     print('Beyaz top deliğe düştü!');
+    
+    // Deliğe giriş sesi
+    FlameAudio.play('hole_entry.mp3', volume: 0.6);
+    
+    // Partikül efekti oluştur
+    _createHoleEntryParticles();
+    
     // Beyaz top deliğe düştüğünde yapılacak işlemler
     // Topu deliğin merkezine çek
     ball.position = position + Vector2(radius - ball.radius, radius - ball.radius);
@@ -804,6 +906,12 @@ class Hole extends CircleComponent with HasGameRef<MyGame> {
   
   void onTargetBallInHole(TargetBall ball) {
     print('Turuncu top ${ball.ballNumber} deliğe düştü!');
+    
+    // Deliğe giriş sesi
+    FlameAudio.play('hole_entry.mp3', volume: 0.6);
+    
+    // Partikül efekti oluştur
+    _createHoleEntryParticles();
     
     // GameManager'a puan hesabını bildir
     if (gameRef.gameManager != null) {
@@ -819,6 +927,32 @@ class Hole extends CircleComponent with HasGameRef<MyGame> {
     ball.position = position + Vector2(radius - ball.radius, radius - ball.radius);
     // Küçülerek kaybolma animasyonunu başlat
     ball.startShrinking();
+  }
+  
+  void _createHoleEntryParticles() {
+    final random = Random();
+    final particleCount = 15;
+    
+    for (int i = 0; i < particleCount; i++) {
+      final angle = (2 * pi * i) / particleCount + random.nextDouble() * 0.5;
+      final speed = 50 + random.nextDouble() * 100;
+      final velocity = Vector2(cos(angle) * speed, sin(angle) * speed);
+      
+      gameRef.add(
+        ParticleSystemComponent(
+          particle: AcceleratedParticle(
+            position: position + Vector2(radius, radius),
+            speed: velocity,
+            acceleration: Vector2(0, 200), // Yerçekimi efekti
+            child: CircleParticle(
+              radius: 2 + random.nextDouble() * 3,
+              paint: Paint()..color = Colors.yellow.withOpacity(0.8),
+            ),
+          ),
+          position: Vector2.zero(),
+        ),
+      );
+    }
   }
 }
 
