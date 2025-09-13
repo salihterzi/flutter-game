@@ -145,11 +145,19 @@ class SimpleBall extends CircleComponent with HasGameRef<MyGame>, TapCallbacks, 
     print('Relative Tap: $relativeTapPos, Merkez: $center, Mesafe: $distance, Radius: $radius');
     
     // Topun sınırları + biraz tolerans ile yakalama (daha toleranslı)
-    if (distance <= radius + 15 && !isLaunched) {
+    // Top durmak üzereyse veya hiç fırlatılmamışsa yakalama izni ver
+    bool canGrab = !isLaunched || (isLaunched && velocity.length < 30);
+    if (distance <= radius + 15 && canGrab) {
       isDragging = true;
       dragStartPosition = position.clone(); // Global pozisyon
       totalDragOffset = Vector2.zero();
       paint = Paint()..color = Colors.yellow;
+      // Eğer top hareket ediyorsa durdur
+      if (isLaunched) {
+        velocity = Vector2.zero();
+        isLaunched = false;
+        initialPosition = position.clone();
+      }
       print('*** TOP YAKALANDI! Distance: ${distance.toStringAsFixed(1)}, Radius+15: ${radius + 15} ***');
       return true;
     }
@@ -160,7 +168,7 @@ class SimpleBall extends CircleComponent with HasGameRef<MyGame>, TapCallbacks, 
   @override
   bool onDragUpdate(DragUpdateEvent event) {
     print('onDragUpdate çağrıldı - isDragging: $isDragging, isLaunched: $isLaunched');
-    if (isDragging && !isLaunched) {
+    if (isDragging) {
       // Toplam drag offset'i hesapla
       totalDragOffset += event.localDelta;
       
@@ -192,7 +200,7 @@ class SimpleBall extends CircleComponent with HasGameRef<MyGame>, TapCallbacks, 
   
   @override
   bool onDragEnd(DragEndEvent event) {
-    if (isDragging && !isLaunched) {
+    if (isDragging) {
       isDragging = false;
       
       // Fırlatma vektörü (çekilme yönünün TAMAMEN tersi)
@@ -315,7 +323,7 @@ class SimpleBall extends CircleComponent with HasGameRef<MyGame>, TapCallbacks, 
     );
     
     // Çekilme çizgisi - topun merkezinden başlar
-    if (isDragging && !isLaunched) {
+    if (isDragging) {
       canvas.drawLine(
         Offset(radius, radius), // Topun merkezi
         (initialPosition - position + Vector2(radius, radius)).toOffset(), // Çekilme vektörü
@@ -528,7 +536,7 @@ class TargetBall extends CircleComponent with HasGameRef<MyGame> {
             velocity -= impulse;
             component.velocity += impulse;
           }
-          
+
           // Topları birbirinden ayır (overlap'i düzelt)
           Vector2 separation = normal * (minDistance - distance) * 0.5;
           position -= separation;
