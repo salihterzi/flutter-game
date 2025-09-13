@@ -13,7 +13,11 @@ class GameApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'Flutter Game',
-      home: GameWidget<MyGame>.controlled(gameFactory: MyGame.new),
+      home: Scaffold(
+        body: SafeArea(
+          child: GameWidget<MyGame>.controlled(gameFactory: MyGame.new),
+        ),
+      ),
       debugShowCheckedModeBanner: false,
     );
   }
@@ -24,7 +28,7 @@ class MyGame extends FlameGame with HasKeyboardHandlerComponents, TapCallbacks, 
   SimpleBall? simpleBall;
   
   @override
-  Color backgroundColor() => const Color(0xFF333333);
+  Color backgroundColor() => Colors.grey;
   
   @override
   Future<void> onLoad() async {
@@ -145,7 +149,7 @@ class SimpleBall extends CircleComponent with HasGameRef<MyGame>, TapCallbacks, 
       isDragging = true;
       dragStartPosition = position.clone(); // Global pozisyon
       totalDragOffset = Vector2.zero();
-      paint = Paint()..color = const Color(0xFFFF0000);
+      paint = Paint()..color = Colors.yellow;
       print('*** TOP YAKALANDI! Distance: ${distance.toStringAsFixed(1)}, Radius+15: ${radius + 15} ***');
       return true;
     }
@@ -224,14 +228,26 @@ class SimpleBall extends CircleComponent with HasGameRef<MyGame>, TapCallbacks, 
       position.add(velocity * dt);
       
       // Duvar çarpışmaları
-      if (position.x - radius <= 0 || position.x + radius >= gameRef.size.x) {
+      // Sol kenar (topun merkezi + radius)
+      if (position.x + radius <= radius) {
         velocity.x = -velocity.x * bounceFactor;
-        position.x = position.x - radius <= 0 ? radius : gameRef.size.x - radius;
+        position.x = 0;
+      }
+      // Sağ kenar (topun merkezi + radius)
+      if (position.x + radius >= gameRef.size.x) {
+        velocity.x = -velocity.x * bounceFactor;
+        position.x = gameRef.size.x - radius * 2;
       }
       
-      if (position.y - radius <= 0 || position.y + radius >= gameRef.size.y - 40) {
+      // Üst kenar (topun merkezi + radius)
+      if (position.y + radius <= radius) {
         velocity.y = -velocity.y * bounceFactor;
-        position.y = position.y - radius <= 0 ? radius : gameRef.size.y - 40 - radius;
+        position.y = 0;
+      }
+      // Alt kenar (topun merkezi + radius)
+      if (position.y + radius >= gameRef.size.y - 40) {
+        velocity.y = -velocity.y * bounceFactor;
+        position.y = gameRef.size.y - 40 - radius * 2;
       }
       
       // TargetBall çarpışma kontrolü
@@ -289,6 +305,13 @@ class SimpleBall extends CircleComponent with HasGameRef<MyGame>, TapCallbacks, 
         ..color = Colors.black
         ..style = PaintingStyle.stroke
         ..strokeWidth = 2,
+    );
+    
+    // Mavi merkez noktası
+    canvas.drawCircle(
+      Offset(radius, radius),
+      3,
+      Paint()..color = Colors.blue,
     );
     
     // Çekilme çizgisi - topun merkezinden başlar
@@ -441,14 +464,26 @@ class TargetBall extends CircleComponent with HasGameRef<MyGame> {
       _checkOtherTargetBallCollisions();
       
       // Duvar çarpışmaları
-      if (position.x - radius <= 0 || position.x + radius >= gameRef.size.x) {
+      // Sol kenar (topun merkezi + radius)
+      if (position.x + radius <= radius) {
         velocity.x = -velocity.x * 0.7;
-        position.x = position.x - radius <= 0 ? radius : gameRef.size.x - radius;
+        position.x = 0;
+      }
+      // Sağ kenar (topun merkezi + radius)
+      if (position.x + radius >= gameRef.size.x) {
+        velocity.x = -velocity.x * 0.7;
+        position.x = gameRef.size.x - radius * 2;
       }
       
-      if (position.y - radius <= 0 || position.y + radius >= gameRef.size.y - 40) {
+      // Üst kenar (topun merkezi + radius)
+      if (position.y + radius <= radius) {
         velocity.y = -velocity.y * 0.7;
-        position.y = position.y - radius <= 0 ? radius : gameRef.size.y - 40 - radius;
+        position.y = 0;
+      }
+      // Alt kenar (topun merkezi + radius)
+      if (position.y + radius >= gameRef.size.y - 40) {
+        velocity.y = -velocity.y * 0.7;
+        position.y = gameRef.size.y - 40 - radius * 2;
       }
       
       // Çok yavaşladığında durdur
@@ -498,18 +533,17 @@ class TargetBall extends CircleComponent with HasGameRef<MyGame> {
           Vector2 separation = normal * (minDistance - distance) * 0.5;
           position -= separation;
           component.position += separation;
-          
           print('TargetBall çarpışması! Top ${ballNumber} vs Top ${component.ballNumber}');
           break; // Bir çarpışma yeterli
         }
       }
     }
   }
-  
+ 
   @override
   void render(Canvas canvas) {
     super.render(canvas);
-
+ 
     // Siyah çerçeve - topun merkezinde
     canvas.drawCircle(
       Offset(radius, radius),
@@ -518,6 +552,13 @@ class TargetBall extends CircleComponent with HasGameRef<MyGame> {
         ..color = Colors.black
         ..style = PaintingStyle.stroke
         ..strokeWidth = 2,
+    );
+    
+    // Mavi merkez noktası
+    canvas.drawCircle(
+      Offset(radius, radius),
+      3,
+      Paint()..color = Colors.blue,
     );
   }
 }
