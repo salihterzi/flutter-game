@@ -189,6 +189,7 @@ class SimpleBall extends CircleComponent with HasGameRef<MyGame>, TapCallbacks, 
   double originalRadius = 25;
   double shrinkSpeed = 100.0; // piksel/saniye
   final double mass = 1.0; // Beyaz topun kütlesi
+  bool hasReturnedToInitial = true; // Başlangıç pozisyonuna döndü mü?
   
   SimpleBall({
     required Vector2 position,
@@ -292,6 +293,7 @@ class SimpleBall extends CircleComponent with HasGameRef<MyGame>, TapCallbacks, 
         double baseSpeed = 25; // Temel hız artırıldı (5 → 25)
         velocity = launchDirection.normalized() * power * baseSpeed;
         isLaunched = true;
+        hasReturnedToInitial = false; // Henüz başlangıç noktasına dönmedi
         print('Fırlatıldı! Güç: ${power.toStringAsFixed(1)}, Hız: ${(power * baseSpeed).toStringAsFixed(1)}');
       }
       
@@ -325,6 +327,15 @@ class SimpleBall extends CircleComponent with HasGameRef<MyGame>, TapCallbacks, 
       Vector2 movement = velocity * dt;
       double stepSize = 5.0; // Her adımda maksimum 5 piksel
       double totalDistance = movement.length;
+      
+      // Başlangıç noktasına dönüp dönmediğini kontrol et
+      if (!hasReturnedToInitial) {
+        double distanceFromInitial = (position - initialPosition).length;
+        if (distanceFromInitial < 10.0) { // 10 piksel tolerans
+          hasReturnedToInitial = true;
+          print('Top başlangıç noktasına döndü, momentum transferi aktif!');
+        }
+      }
       
       if (totalDistance > stepSize) {
         // Büyük hareketleri küçük adımlara böl
